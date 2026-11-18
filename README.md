@@ -4,4 +4,5 @@
 - Ngày 3: seed data (1 admin, 3 sources, 3 rule mẫu)
 
 - Ngày 4: viết POST /ingest (FastAPI), validate, ghi raw_logs
+
 - Ngày 5: push id vào Redis queue, Dockerfile, đưa ingest-api vào compose
