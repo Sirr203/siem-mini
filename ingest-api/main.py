@@ -1,17 +1,24 @@
+import logging
 import os
 from contextlib import asynccontextmanager
 from typing import Optional
 
+import redis
 from fastapi import FastAPI, HTTPException
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field, IPvAnyAddress
+
+logger = logging.getLogger("ingest")
 
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
     "postgresql://siem:siem_pass@localhost:5432/siem",
 )
+REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+QUEUE_NAME = "logs:queue"
 
 pool = ConnectionPool(DATABASE_URL, open=False)
+rds = redis.Redis.from_url(REDIS_URL, decode_responses=True)
 
 
 @asynccontextmanager
@@ -35,6 +42,7 @@ class LogIn(BaseModel):
 def health():
     with pool.connection() as conn:
         conn.execute("SELECT 1")
+    rds.ping()
     return {"status": "ok"}
 
 
@@ -55,4 +63,14 @@ def ingest(log: LogIn):
             """,
             (row[0], str(log.ip) if log.ip else None, log.message, log.raw),
         ).fetchone()
-    return {"id": new[0], "created_at": new[1]}
+    # Ra khỏi khối "with" nghĩa là DB đã commit xong, lúc này mới đẩy lên queue
+    # để worker không bao giờ đọc phải id chưa tồn tại.
+
+    queued = True
+    try:
+        rds.lpush(QUEUE_NAME, new[0])
+    except redis.RedisError:
+        queued = False
+        logger.exception("Could not push log %s to queue", new[0])
+
+    return {"id": new[0], "created_at": new[1], "queued": queued}

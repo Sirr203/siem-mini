@@ -6,3 +6,5 @@
 - Ngày 4: viết POST /ingest (FastAPI), validate, ghi raw_logs
 
 - Ngày 5: push id vào Redis queue, Dockerfile, đưa ingest-api vào compose
+
+- Ngày 6: rule-engine, worker đọc queue (BRPOP), lấy log từ DB
