@@ -8,3 +8,6 @@
 - Ngày 5: push id vào Redis queue, Dockerfile, đưa ingest-api vào compose
 
 - Ngày 6: rule-engine, worker đọc queue (BRPOP), lấy log từ DB
+
+
+- Ngày 7: ghi alert vào bảng alerts khi khớp rule, tránh alert trùng

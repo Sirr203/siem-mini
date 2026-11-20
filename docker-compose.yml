@@ -24,6 +24,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
   ingest-api:
     build: ./ingest-api
     environment:
@@ -41,6 +42,17 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  rule-engine:
+    build: ./rule-engine
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
 
 volumes:
   pgdata:
