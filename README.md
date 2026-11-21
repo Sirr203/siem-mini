@@ -10,3 +10,6 @@
 - Ngày 6: rule-engine, worker đọc queue (BRPOP), lấy log từ DB
 
 - Ngày 7: ghi alert vào bảng alerts khi khớp rule, tránh alert trùng
+
+
+- Ngày 8: rule theo ngưỡng (10 login fail / 5 phút / 1 IP) dùng Redis counter

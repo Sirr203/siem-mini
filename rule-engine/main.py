@@ -46,11 +46,25 @@ def process(conn, rules, log_id):
     message, raw, ip = row
     text = message if not raw else f"{message}\n{raw}"
     matched = match_rules(rules, text)
-    if matched:
-        for r in matched:
-            logger.info("MATCH log=%s ip=%s rule='%s' severity=%s", log_id, ip, r.name, r.severity)
-    else:
+    if not matched:
         logger.info("no match log=%s", log_id)
+        return
+
+    for r in matched:
+        created = conn.execute(
+            """
+            INSERT INTO alerts (rule_id, log_id, ip, severity)
+            VALUES (%s, %s, %s::inet, %s)
+            ON CONFLICT (rule_id, log_id) DO NOTHING
+            RETURNING id
+            """,
+            (r.id, log_id, ip, r.severity),
+        ).fetchone()
+        if created:
+            logger.info("ALERT id=%s log=%s ip=%s rule='%s' severity=%s",
+                        created[0], log_id, ip, r.name, r.severity)
+        else:
+            logger.info("duplicate skipped log=%s rule='%s'", log_id, r.name)
 
 
 def main():
