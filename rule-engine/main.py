@@ -31,12 +31,32 @@ signal.signal(signal.SIGINT, stop)
 
 def load_rules(conn):
     rows = conn.execute(
-        "SELECT id, name, pattern, severity FROM rules WHERE enabled = TRUE"
+        "SELECT id, name, pattern, severity, threshold, window_seconds "
+        "FROM rules WHERE enabled = TRUE"
     ).fetchall()
     return compile_rules(rows)
 
+def threshold_reached(rds, rule, ip, log_id):
+    """Đếm số log khớp rule theo từng IP trong cửa sổ trượt. True nếu đủ ngưỡng và chưa báo trong cửa sổ này."""
+    if rule.threshold <= 1:
+        return True
+    key = f"thr:{rule.id}:{ip or 'none'}"
+    now = time.time()
+    pipe = rds.pipeline()
+    pipe.zadd(key, {str(log_id): now})
+    pipe.zremrangebyscore(key, 0, now - rule.window_seconds)
+    pipe.zcard(key)
+    pipe.expire(key, rule.window_seconds)
+    _, _, count, _ = pipe.execute()
+    if count < rule.threshold:
+        logger.info("below threshold rule='%s' ip=%s count=%d/%d",
+                    rule.name, ip, count, rule.threshold)
+        return False
+    # Chỉ báo 1 lần mỗi cửa sổ cho mỗi IP, tránh spam alert
+    return bool(rds.set(f"{key}:fired", 1, nx=True, ex=rule.window_seconds))
 
-def process(conn, rules, log_id):
+
+def process(conn, rds, rules, log_id):
     row = conn.execute(
         "SELECT message, raw, host(ip) FROM raw_logs WHERE id = %s", (log_id,)
     ).fetchone()
@@ -51,6 +71,8 @@ def process(conn, rules, log_id):
         return
 
     for r in matched:
+        if not threshold_reached(rds, r, ip, log_id):
+            continue
         created = conn.execute(
             """
             INSERT INTO alerts (rule_id, log_id, ip, severity)
@@ -65,7 +87,6 @@ def process(conn, rules, log_id):
                         created[0], log_id, ip, r.name, r.severity)
         else:
             logger.info("duplicate skipped log=%s rule='%s'", log_id, r.name)
-
 
 def main():
     rds = redis.Redis.from_url(REDIS_URL, decode_responses=True)
@@ -84,7 +105,7 @@ def main():
                     if item is None:
                         continue  # hết 5 giây không có log, lặp lại
                     _, log_id = item
-                    process(conn, rules, int(log_id))
+                    process(conn, rds, rules, int(log_id))
         except (psycopg.Error, redis.RedisError) as e:
             logger.error("Connection problem: %s. Retry in 3s", e)
             time.sleep(3)

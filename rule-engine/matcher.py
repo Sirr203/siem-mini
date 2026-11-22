@@ -11,19 +11,20 @@ class Rule:
     name: str
     severity: str
     regex: re.Pattern
+    threshold: int = 1
+    window_seconds: int = 0
 
 
 def compile_rules(rows):
-    """rows: danh sách (id, name, pattern, severity). Rule nào regex sai thì bỏ qua."""
+    """rows: (id, name, pattern, severity, threshold, window_seconds). Regex sai thì bỏ qua."""
     rules = []
-    for rule_id, name, pattern, severity in rows:
+    for rule_id, name, pattern, severity, threshold, window in rows:
         try:
-            rules.append(Rule(rule_id, name, severity, re.compile(pattern)))
+            rules.append(Rule(rule_id, name, severity, re.compile(pattern), threshold, window))
         except re.error as e:
             logger.warning("Rule %s (%s) has invalid regex, skipped: %s", rule_id, name, e)
     return rules
 
 
 def match_rules(rules, text):
-    """Trả về danh sách rule khớp với đoạn text."""
     return [r for r in rules if r.regex.search(text)]
