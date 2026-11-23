@@ -14,3 +14,4 @@
 - Ngày 8: rule theo ngưỡng (10 login fail / 5 phút / 1 IP) dùng Redis counter
 
 - Ngày 9: rule 404 dồn dập (MEDIUM), thêm rule vào DB, viết unit test cho matcher
+- Ngày 10: test tích hợp: script bắn log giả, kiểm tra alert sinh đúng
