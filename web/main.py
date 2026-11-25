@@ -1,0 +1,57 @@
+import os
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, HTTPException
+from psycopg_pool import ConnectionPool
+from pydantic import BaseModel, Field
+
+from auth import create_token, get_current_user, require_admin, verify_password, TOKEN_TTL
+
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://siem:siem_pass@localhost:5432/siem")
+pool = ConnectionPool(DATABASE_URL, open=False)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    pool.open()
+    yield
+    pool.close()
+
+
+app = FastAPI(title="SIEM web", lifespan=lifespan)
+
+
+class LoginIn(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+    password: str = Field(min_length=1, max_length=128)
+
+
+@app.get("/health")
+def health():
+    with pool.connection() as conn:
+        conn.execute("SELECT 1")
+    return {"status": "ok"}
+
+
+@app.post("/auth/login")
+def login(body: LoginIn):
+    with pool.connection() as conn:
+        row = conn.execute(
+            "SELECT id, password_hash, role FROM users WHERE email = %s", (body.email,)
+        ).fetchone()
+    hashed = row[1] if row else None
+    if not verify_password(body.password, hashed):
+        # Cùng một thông báo cho "sai email" và "sai mật khẩu"
+        raise HTTPException(401, "Invalid email or password")
+    token = create_token(row[0], body.email, row[2])
+    return {"access_token": token, "token_type": "bearer", "expires_in": TOKEN_TTL}
+
+
+@app.get("/auth/me")
+def me(user: dict = Depends(get_current_user)):
+    return user
+
+
+@app.get("/admin/ping")
+def admin_ping(user: dict = Depends(require_admin)):
+    return {"ok": True, "admin": user["email"]}

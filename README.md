@@ -18,3 +18,5 @@
 - Ngày 10: test tích hợp: script bắn log giả, kiểm tra alert sinh đúng
 
 - Ngày 11: auth JWT: POST /auth/login, kiểm tra mật khẩu bcrypt
+
+- Ngày 12: CRUD /rules (admin sửa, viewer chỉ xem)
