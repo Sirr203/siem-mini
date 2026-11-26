@@ -2,14 +2,12 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException
-from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
 from auth import create_token, get_current_user, require_admin, verify_password, TOKEN_TTL
 
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://siem:siem_pass@localhost:5432/siem")
-pool = ConnectionPool(DATABASE_URL, open=False)
-
+from db import pool
+from rules import router as rules_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -19,6 +17,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="SIEM web", lifespan=lifespan)
+app.include_router(rules_router)
 
 
 class LoginIn(BaseModel):

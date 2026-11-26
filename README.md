@@ -20,3 +20,5 @@
 - Ngày 11: auth JWT: POST /auth/login, kiểm tra mật khẩu bcrypt
 
 - Ngày 12: CRUD /rules (admin sửa, viewer chỉ xem)
+
+- Ngày 13: GET /alerts (filter severity, time, phân trang)
