@@ -22,3 +22,4 @@
 - Ngày 12: CRUD /rules (admin sửa, viewer chỉ xem)
 
 - Ngày 13: GET /alerts (filter severity, time, phân trang)
+- Ngày 14: GET /logs (tìm kiếm, phân trang) + PATCH /alerts/{id} đổi trạng thái
