@@ -10,6 +10,7 @@ from db import pool
 from rules import router as rules_router
 
 from alerts import router as alerts_router
+from logs import router as logs_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -22,6 +23,7 @@ app = FastAPI(title="SIEM web", lifespan=lifespan)
 app.include_router(rules_router)
 
 app.include_router(alerts_router)
+app.include_router(logs_router)
 
 
 class LoginIn(BaseModel):

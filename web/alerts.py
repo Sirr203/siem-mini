@@ -2,9 +2,9 @@ from datetime import datetime
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import IPvAnyAddress
+from pydantic import BaseModel, IPvAnyAddress
 
-from auth import get_current_user
+from auth import get_current_user, require_admin
 from db import pool
 
 router = APIRouter(prefix="/alerts", tags=["alerts"])
@@ -64,3 +64,18 @@ def list_alerts(
         "offset": offset,
         "items": [dict(zip(KEYS, r)) for r in rows],
     }
+
+class StatusIn(BaseModel):
+    status: Literal["open", "acknowledged", "closed"]
+
+
+@router.patch("/{alert_id}")
+def update_alert_status(alert_id: int, body: StatusIn, user: dict = Depends(require_admin)):
+    with pool.connection() as conn:
+        row = conn.execute(
+            "UPDATE alerts SET status = %s WHERE id = %s RETURNING id, status",
+            (body.status, alert_id),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(404, "Alert not found")
+    return {"id": row[0], "status": row[1]}

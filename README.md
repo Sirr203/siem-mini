@@ -24,3 +24,5 @@
 - Ngày 13: GET /alerts (filter severity, time, phân trang)
 
 - Ngày 14: GET /logs (tìm kiếm, phân trang) + PATCH /alerts/{id} đổi trạng thái
+
+- Ngày 15: WS /ws/alerts: worker publish alert lên Redis pub/sub, web đẩy xuống client"
