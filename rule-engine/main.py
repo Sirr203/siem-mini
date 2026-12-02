@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import signal
@@ -14,6 +15,7 @@ logger = logging.getLogger("rule-engine")
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://siem:siem_pass@localhost:5432/siem")
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 QUEUE_NAME = "logs:queue"
+ALERT_CHANNEL = "alerts:new"
 RULE_REFRESH_SECONDS = 10
 
 running = True
@@ -36,8 +38,9 @@ def load_rules(conn):
     ).fetchall()
     return compile_rules(rows)
 
+
 def threshold_reached(rds, rule, ip, log_id):
-    """Đếm số log khớp rule theo từng IP trong cửa sổ trượt. True nếu đủ ngưỡng và chưa báo trong cửa sổ này."""
+    """Đếm số log khớp rule theo từng IP trong cửa sổ trượt."""
     if rule.threshold <= 1:
         return True
     key = f"thr:{rule.id}:{ip or 'none'}"
@@ -52,7 +55,7 @@ def threshold_reached(rds, rule, ip, log_id):
         logger.info("below threshold rule='%s' ip=%s count=%d/%d",
                     rule.name, ip, count, rule.threshold)
         return False
-    # Chỉ báo 1 lần mỗi cửa sổ cho mỗi IP, tránh spam alert
+    # Chỉ báo 1 lần mỗi cửa sổ cho mỗi IP
     return bool(rds.set(f"{key}:fired", 1, nx=True, ex=rule.window_seconds))
 
 
@@ -78,15 +81,33 @@ def process(conn, rds, rules, log_id):
             INSERT INTO alerts (rule_id, log_id, ip, severity)
             VALUES (%s, %s, %s::inet, %s)
             ON CONFLICT (rule_id, log_id) DO NOTHING
-            RETURNING id
+            RETURNING id, created_at
             """,
             (r.id, log_id, ip, r.severity),
         ).fetchone()
-        if created:
-            logger.info("ALERT id=%s log=%s ip=%s rule='%s' severity=%s",
-                        created[0], log_id, ip, r.name, r.severity)
-        else:
+        if not created:
             logger.info("duplicate skipped log=%s rule='%s'", log_id, r.name)
+            continue
+
+        logger.info("ALERT id=%s log=%s ip=%s rule='%s' severity=%s",
+                    created[0], log_id, ip, r.name, r.severity)
+        event = {
+            "type": "alert",
+            "id": created[0],
+            "rule_id": r.id,
+            "rule": r.name,
+            "log_id": log_id,
+            "ip": ip,
+            "severity": r.severity,
+            "status": "open",
+            "created_at": created[1].isoformat(),
+            "message": message[:500],
+        }
+        try:
+            rds.publish(ALERT_CHANNEL, json.dumps(event))
+        except redis.RedisError as e:
+            logger.warning("Could not publish alert %s: %s", created[0], e)
+
 
 def main():
     rds = redis.Redis.from_url(REDIS_URL, decode_responses=True)
@@ -103,7 +124,7 @@ def main():
                         last_refresh = time.time()
                     item = rds.brpop(QUEUE_NAME, timeout=5)
                     if item is None:
-                        continue  # hết 5 giây không có log, lặp lại
+                        continue
                     _, log_id = item
                     process(conn, rds, rules, int(log_id))
         except (psycopg.Error, redis.RedisError) as e:

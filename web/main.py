@@ -11,6 +11,7 @@ from rules import router as rules_router
 
 from alerts import router as alerts_router
 from logs import router as logs_router
+from ws import router as ws_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -24,7 +25,7 @@ app.include_router(rules_router)
 
 app.include_router(alerts_router)
 app.include_router(logs_router)
-
+app.include_router(ws_router)
 
 class LoginIn(BaseModel):
     email: str = Field(min_length=3, max_length=255)

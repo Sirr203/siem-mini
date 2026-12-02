@@ -46,3 +46,11 @@ def require_admin(user: dict = Depends(get_current_user)):
     if user["role"] != "admin":
         raise HTTPException(403, "Admin only")
     return user
+
+def decode_token(token) -> dict:
+    """Dùng cho WebSocket. Token sai/hết hạn thì ném ValueError."""
+    try:
+        data = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALG])
+        return {"id": int(data["sub"]), "email": data["email"], "role": data["role"]}
+    except (jwt.PyJWTError, KeyError, ValueError, TypeError):
+        raise ValueError("invalid token")
