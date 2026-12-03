@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIEM mini</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --text:#1c1f24; --muted:#6b7280; --line:#e3e6ea;
+          --crit:#b91c1c; --high:#c2410c; --med:#a16207; --low:#2563eb; --accent:#2563eb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0f1318; --card:#181d24; --text:#e6e8eb; --muted:#8b94a0; --line:#2a313a;
+            --crit:#f87171; --high:#fb923c; --med:#facc15; --low:#60a5fa; --accent:#60a5fa; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; justify-content:space-between; align-items:center;
+           padding:12px 20px; background:var(--card); border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; }
+  main { max-width:1100px; margin:20px auto; padding:0 16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; }
+  .hidden { display:none !important; }
+  input, select, button { font:inherit; padding:6px 10px; border:1px solid var(--line);
+           border-radius:6px; background:var(--card); color:var(--text); }
+  button { cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button:disabled { opacity:.5; cursor:default; }
+  #login { max-width:340px; margin:80px auto; }
+  #login label { display:block; margin:10px 0 4px; color:var(--muted); }
+  #login input { width:100%; }
+  #login button { width:100%; margin-top:16px; }
+  .error { color:var(--crit); margin-top:10px; min-height:1.2em; }
+  .toolbar { display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
+  .toolbar .spacer { flex:1; }
+  .table-wrap { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; white-space:nowrap; }
+  td.msg { max-width:420px; word-break:break-all; font-family:ui-monospace, monospace; font-size:12px; }
+  .sev { font-weight:700; }
+  .sev.CRITICAL { color:var(--crit); } .sev.HIGH { color:var(--high); }
+  .sev.MEDIUM { color:var(--med); }    .sev.LOW { color:var(--low); }
+  .muted { color:var(--muted); }
+  footer { display:flex; justify-content:space-between; align-items:center; margin-top:12px; }
+</style>
+</head>
+<body>
+
+<section id="login" class="card hidden">
+  <h1 style="margin-top:0">SIEM mini</h1>
+  <label for="email">Email</label>
+  <input id="email" type="text" autocomplete="username" value="admin@siem.local">
+  <label for="password">Mật khẩu</label>
+  <input id="password" type="password" autocomplete="current-password">
+  <button id="loginBtn" class="primary">Đăng nhập</button>
+  <div id="loginError" class="error"></div>
+</section>
+
+<section id="app" class="hidden">
+  <header>
+    <h1>SIEM mini · Alerts</h1>
+    <div><span id="who" class="muted"></span> <button id="logoutBtn">Đăng xuất</button></div>
+  </header>
+  <main>
+    <div class="card">
+      <div class="toolbar">
+        <label>Mức độ
+          <select id="fSeverity">
+            <option value="">Tất cả</option>
+            <option>CRITICAL</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option>
+          </select>
+        </label>
+        <label>Trạng thái
+          <select id="fStatus">
+            <option value="">Tất cả</option>
+            <option>open</option><option>acknowledged</option><option>closed</option>
+          </select>
+        </label>
+        <button id="refreshBtn">Làm mới</button>
+        <span class="spacer"></span>
+        <span id="total" class="muted"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Thời gian</th><th>Mức độ</th><th>Rule</th><th>IP</th><th>Trạng thái</th><th>Nội dung log</th></tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div id="loadError" class="error"></div>
+      <footer>
+        <button id="prevBtn">← Trước</button>
+        <span id="pageInfo" class="muted"></span>
+        <button id="nextBtn">Sau →</button>
+      </footer>
+    </div>
+  </main>
+</section>
+
+<script>
+const PAGE = 20;
+const $ = (id) => document.getElementById(id);
+let token = sessionStorage.getItem("token");
+let offset = 0;
+let total = 0;
+
+function show(loggedIn) {
+  $("login").classList.toggle("hidden", loggedIn);
+  $("app").classList.toggle("hidden", !loggedIn);
+}
+
+function logout() {
+  token = null;
+  sessionStorage.removeItem("token");
+  show(false);
+}
+
+async function login() {
+  $("loginError").textContent = "";
+  $("loginBtn").disabled = true;
+  try {
+    const res = await fetch("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: $("email").value, password: $("password").value }),
+    });
+    if (!res.ok) {
+      $("loginError").textContent = res.status === 401 ? "Sai email hoặc mật khẩu" : "Lỗi " + res.status;
+      return;
+    }
+    token = (await res.json()).access_token;
+    sessionStorage.setItem("token", token);
+    $("password").value = "";
+    await start();
+  } catch (e) {
+    $("loginError").textContent = "Không kết nối được server";
+  } finally {
+    $("loginBtn").disabled = false;
+  }
+}
+
+function cell(tr, text, cls) {
+  const td = document.createElement("td");
+  td.textContent = text;            // textContent: log do kẻ tấn công viết, không được chèn như HTML
+  if (cls) td.className = cls;
+  tr.appendChild(td);
+  return td;
+}
+
+async function loadAlerts() {
+  $("loadError").textContent = "";
+  const p = new URLSearchParams({ limit: PAGE, offset });
+  if ($("fSeverity").value) p.set("severity", $("fSeverity").value);
+  if ($("fStatus").value) p.set("status", $("fStatus").value);
+
+  let res;
+  try {
+    res = await fetch("/alerts?" + p, { headers: { Authorization: "Bearer " + token } });
+  } catch (e) {
+    $("loadError").textContent = "Không kết nối được server";
+    return;
+  }
+  if (res.status === 401) { logout(); return; }
+  if (!res.ok) { $("loadError").textContent = "Lỗi " + res.status; return; }
+
+  const data = await res.json();
+  total = data.total;
+  const body = $("rows");
+  body.replaceChildren();
+  if (data.items.length === 0) {
+    const tr = document.createElement("tr");
+    const td = cell(tr, "Không có alert nào", "muted");
+    td.colSpan = 6;
+    body.appendChild(tr);
+  }
+  for (const a of data.items) {
+    const tr = document.createElement("tr");
+    cell(tr, new Date(a.created_at).toLocaleString("vi-VN"));
+    cell(tr, a.severity, "sev " + a.severity);
+    cell(tr, a.rule);
+    cell(tr, a.ip || "-");
+    cell(tr, a.status);
+    cell(tr, a.message || "-", "msg");
+    body.appendChild(tr);
+  }
+  $("total").textContent = total + " alert";
+  const page = Math.floor(offset / PAGE) + 1;
+  const pages = Math.max(1, Math.ceil(total / PAGE));
+  $("pageInfo").textContent = "Trang " + page + " / " + pages;
+  $("prevBtn").disabled = offset === 0;
+  $("nextBtn").disabled = offset + PAGE >= total;
+}
+
+async function start() {
+  const me = await fetch("/auth/me", { headers: { Authorization: "Bearer " + token } });
+  if (!me.ok) { logout(); return; }
+  $("who").textContent = (await me.json()).email;
+  show(true);
+  offset = 0;
+  await loadAlerts();
+}
+
+$("loginBtn").onclick = login;
+$("password").addEventListener("keydown", (e) => { if (e.key === "Enter") login(); });
+$("logoutBtn").onclick = logout;
+$("refreshBtn").onclick = loadAlerts;
+$("fSeverity").onchange = () => { offset = 0; loadAlerts(); };
+$("fStatus").onchange = () => { offset = 0; loadAlerts(); };
+$("prevBtn").onclick = () => { offset = Math.max(0, offset - PAGE); loadAlerts(); };
+$("nextBtn").onclick = () => { offset += PAGE; loadAlerts(); };
+
+if (token) start(); else show(false);
+</script>
+</body>
+</html>

@@ -28,3 +28,4 @@
 - Ngày 15: WS /ws/alerts: worker publish alert lên Redis pub/sub, web đẩy xuống client"
 
 - Ngày 16: dashboard HTML: trang login + danh sách alert (web phục vụ file tĩnh)
+- Ngày 17: gắn WebSocket vào dashboard: alert mới tự hiện lên đầu bảng

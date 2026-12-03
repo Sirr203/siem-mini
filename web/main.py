@@ -13,6 +13,9 @@ from alerts import router as alerts_router
 from logs import router as logs_router
 from ws import router as ws_router
 
+from pathlib import Path
+from fastapi.responses import FileResponse
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     pool.open()
@@ -26,6 +29,12 @@ app.include_router(rules_router)
 app.include_router(alerts_router)
 app.include_router(logs_router)
 app.include_router(ws_router)
+INDEX_HTML = Path(__file__).parent / "static" / "index.html"
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    return FileResponse(INDEX_HTML, media_type="text/html")
 
 class LoginIn(BaseModel):
     email: str = Field(min_length=3, max_length=255)
