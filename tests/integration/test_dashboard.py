@@ -19,3 +19,10 @@ def test_dashboard_never_uses_innerhtml():
     src = HTML.read_text(encoding="utf-8")
     assert "innerHTML" not in src
     assert "document.write" not in src
+
+def test_dashboard_connects_websocket_safely():
+    src = HTML.read_text(encoding="utf-8")
+    assert "/ws/alerts" in src
+    assert "innerHTML" not in src
+    # Token không được nằm trên URL của WebSocket
+    assert "?token=" not in src

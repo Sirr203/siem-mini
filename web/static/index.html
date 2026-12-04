@@ -41,6 +41,11 @@
   .sev.MEDIUM { color:var(--med); }    .sev.LOW { color:var(--low); }
   .muted { color:var(--muted); }
   footer { display:flex; justify-content:space-between; align-items:center; margin-top:12px; }
+  .live { font-size:12px; margin-right:10px; }
+  .live.on { color:#16a34a; }
+  .live.off { color:var(--muted); }
+  @keyframes flash { from { background:rgba(250,204,21,.35); } to { background:transparent; } }
+  tr.fresh td { animation:flash 3s ease-out; }
 </style>
 </head>
 <body>
@@ -58,7 +63,7 @@
 <section id="app" class="hidden">
   <header>
     <h1>SIEM mini · Alerts</h1>
-    <div><span id="who" class="muted"></span> <button id="logoutBtn">Đăng xuất</button></div>
+      <div><span id="live" class="live off">● Offline</span><span id="who" class="muted"></span> <button id="logoutBtn">Đăng xuất</button></div>
   </header>
   <main>
     <div class="card">
@@ -104,12 +109,24 @@ let token = sessionStorage.getItem("token");
 let offset = 0;
 let total = 0;
 
+let ws = null;
+let wsTimer = null;
+let wsRetry = 0;
+let wantLive = false;
+let needReload = false;
+
 function show(loggedIn) {
   $("login").classList.toggle("hidden", loggedIn);
   $("app").classList.toggle("hidden", !loggedIn);
 }
 
+function setLive(on) {
+  $("live").textContent = on ? "● Live" : "● Offline";
+  $("live").className = "live " + (on ? "on" : "off");
+}
+
 function logout() {
+  disconnectWS();
   token = null;
   sessionStorage.removeItem("token");
   show(false);
@@ -147,6 +164,26 @@ function cell(tr, text, cls) {
   return td;
 }
 
+function renderRow(a) {
+  const tr = document.createElement("tr");
+  cell(tr, new Date(a.created_at).toLocaleString("vi-VN"));
+  cell(tr, a.severity, "sev " + a.severity);
+  cell(tr, a.rule);
+  cell(tr, a.ip || "-");
+  cell(tr, a.status);
+  cell(tr, a.message || "-", "msg");
+  return tr;
+}
+
+function updatePager() {
+  const page = Math.floor(offset / PAGE) + 1;
+  const pages = Math.max(1, Math.ceil(total / PAGE));
+  $("total").textContent = total + " alert";
+  $("pageInfo").textContent = "Trang " + page + " / " + pages;
+  $("prevBtn").disabled = offset === 0;
+  $("nextBtn").disabled = offset + PAGE >= total;
+}
+
 async function loadAlerts() {
   $("loadError").textContent = "";
   const p = new URLSearchParams({ limit: PAGE, offset });
@@ -169,27 +206,81 @@ async function loadAlerts() {
   body.replaceChildren();
   if (data.items.length === 0) {
     const tr = document.createElement("tr");
-    const td = cell(tr, "Không có alert nào", "muted");
+    const td = cell(tr, "Không có alert nào", "muted empty");
     td.colSpan = 6;
     body.appendChild(tr);
   }
-  for (const a of data.items) {
-    const tr = document.createElement("tr");
-    cell(tr, new Date(a.created_at).toLocaleString("vi-VN"));
-    cell(tr, a.severity, "sev " + a.severity);
-    cell(tr, a.rule);
-    cell(tr, a.ip || "-");
-    cell(tr, a.status);
-    cell(tr, a.message || "-", "msg");
-    body.appendChild(tr);
-  }
-  $("total").textContent = total + " alert";
-  const page = Math.floor(offset / PAGE) + 1;
-  const pages = Math.max(1, Math.ceil(total / PAGE));
-  $("pageInfo").textContent = "Trang " + page + " / " + pages;
-  $("prevBtn").disabled = offset === 0;
-  $("nextBtn").disabled = offset + PAGE >= total;
+  for (const a of data.items) body.appendChild(renderRow(a));
+  updatePager();
 }
+
+/* ---------- Realtime ---------- */
+
+function matchesFilters(a) {
+  const sev = $("fSeverity").value;
+  const st = $("fStatus").value;
+  return (!sev || a.severity === sev) && (!st || a.status === st);
+}
+
+function onAlert(a) {
+  if (!matchesFilters(a)) return;
+  total += 1;
+  updatePager();
+  if (offset !== 0) return;          // đang xem trang cũ: chỉ cập nhật tổng, không chèn dòng
+  const body = $("rows");
+  const empty = body.querySelector("td.empty");
+  if (empty) empty.parentElement.remove();
+  const tr = renderRow(a);
+  tr.classList.add("fresh");
+  body.prepend(tr);
+  while (body.children.length > PAGE) body.lastElementChild.remove();
+}
+
+function connectWS() {
+  if (!token) return;
+  wantLive = true;
+  clearTimeout(wsTimer);
+  if (ws) { ws.onclose = null; ws.close(); }
+
+  const proto = location.protocol === "https:" ? "wss://" : "ws://";
+  const sock = new WebSocket(proto + location.host + "/ws/alerts");
+  ws = sock;
+
+  // Token gửi trong tin nhắn đầu tiên, không đặt trên URL
+  sock.onopen = () => sock.send(JSON.stringify({ token }));
+
+  sock.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    if (msg.type === "ready") {
+      wsRetry = 0;
+      setLive(true);
+      if (needReload) { needReload = false; loadAlerts(); }   // bù các alert bị lỡ lúc mất kết nối
+    } else if (msg.type === "alert") {
+      onAlert(msg);
+    }
+  };
+
+  sock.onclose = (ev) => {
+    if (ws !== sock) return;
+    setLive(false);
+    if (!wantLive) return;
+    if (ev.code === 1008) { logout(); return; }   // token sai hoặc hết hạn
+    needReload = true;
+    const delay = Math.min(15000, 1000 * 2 ** wsRetry);
+    wsRetry += 1;
+    wsTimer = setTimeout(connectWS, delay);
+  };
+}
+
+function disconnectWS() {
+  wantLive = false;
+  clearTimeout(wsTimer);
+  if (ws) { const s = ws; ws = null; s.close(); }
+  setLive(false);
+}
+
+/* ---------- Khởi động ---------- */
 
 async function start() {
   const me = await fetch("/auth/me", { headers: { Authorization: "Bearer " + token } });
@@ -198,6 +289,7 @@ async function start() {
   show(true);
   offset = 0;
   await loadAlerts();
+  connectWS();
 }
 
 $("loginBtn").onclick = login;

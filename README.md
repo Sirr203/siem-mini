@@ -30,3 +30,6 @@
 - Ngày 16: dashboard HTML: trang login + danh sách alert (web phục vụ file tĩnh)
 
 - Ngày 17: gắn WebSocket vào dashboard: alert mới tự hiện lên đầu bảng
+
+
+- Ngày 18: nút xác nhận alert trên dashboard (PATCH /alerts/{id}) + trang xem log
