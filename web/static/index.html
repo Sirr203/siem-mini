@@ -13,9 +13,11 @@
   }
   * { box-sizing: border-box; }
   body { margin:0; font:14px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--text); }
-  header { display:flex; justify-content:space-between; align-items:center;
+  header { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;
            padding:12px 20px; background:var(--card); border-bottom:1px solid var(--line); }
   header h1 { font-size:16px; margin:0; }
+  nav { display:flex; gap:6px; }
+  nav button.active { background:var(--accent); color:#fff; border-color:var(--accent); }
   main { max-width:1100px; margin:20px auto; padding:0 16px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; }
   .hidden { display:none !important; }
@@ -23,6 +25,7 @@
            border-radius:6px; background:var(--card); color:var(--text); }
   button { cursor:pointer; }
   button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.small { padding:2px 8px; font-size:12px; }
   button:disabled { opacity:.5; cursor:default; }
   #login { max-width:340px; margin:80px auto; }
   #login label { display:block; margin:10px 0 4px; color:var(--muted); }
@@ -62,11 +65,19 @@
 
 <section id="app" class="hidden">
   <header>
-    <h1>SIEM mini · Alerts</h1>
-      <div><span id="live" class="live off">● Offline</span><span id="who" class="muted"></span> <button id="logoutBtn">Đăng xuất</button></div>
+    <h1>SIEM mini</h1>
+    <nav>
+      <button id="tabAlerts" class="active">Alerts</button>
+      <button id="tabLogs">Logs</button>
+    </nav>
+    <div>
+      <span id="live" class="live off">● Offline</span>
+      <span id="who" class="muted"></span>
+      <button id="logoutBtn">Đăng xuất</button>
+    </div>
   </header>
   <main>
-    <div class="card">
+    <div id="alertsView" class="card">
       <div class="toolbar">
         <label>Mức độ
           <select id="fSeverity">
@@ -87,7 +98,7 @@
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Thời gian</th><th>Mức độ</th><th>Rule</th><th>IP</th><th>Trạng thái</th><th>Nội dung log</th></tr>
+            <tr><th>Thời gian</th><th>Mức độ</th><th>Rule</th><th>IP</th><th>Trạng thái</th><th>Nội dung log</th><th></th></tr>
           </thead>
           <tbody id="rows"></tbody>
         </table>
@@ -99,6 +110,35 @@
         <button id="nextBtn">Sau →</button>
       </footer>
     </div>
+
+    <div id="logsView" class="card hidden">
+      <div class="toolbar">
+        <input id="lQ" type="text" placeholder="Tìm trong nội dung log..." maxlength="200" style="min-width:240px">
+        <label>Nguồn
+          <select id="lSource">
+            <option value="">Tất cả</option>
+            <option>nginx-main</option><option>ssh-server</option><option>demo-app</option>
+          </select>
+        </label>
+        <button id="lSearchBtn" class="primary">Tìm</button>
+        <span class="spacer"></span>
+        <span id="lTotal" class="muted"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Thời gian</th><th>Nguồn</th><th>IP</th><th>Nội dung log</th></tr>
+          </thead>
+          <tbody id="lRows"></tbody>
+        </table>
+      </div>
+      <div id="lError" class="error"></div>
+      <footer>
+        <button id="lPrevBtn">← Trước</button>
+        <span id="lPageInfo" class="muted"></span>
+        <button id="lNextBtn">Sau →</button>
+      </footer>
+    </div>
   </main>
 </section>
 
@@ -106,18 +146,23 @@
 const PAGE = 20;
 const $ = (id) => document.getElementById(id);
 let token = sessionStorage.getItem("token");
-let offset = 0;
-let total = 0;
+let isAdmin = false;
+let offset = 0, total = 0;
+let lOffset = 0, lTotal = 0;
 
-let ws = null;
-let wsTimer = null;
-let wsRetry = 0;
-let wantLive = false;
-let needReload = false;
+let ws = null, wsTimer = null, wsRetry = 0, wantLive = false, needReload = false;
 
 function show(loggedIn) {
   $("login").classList.toggle("hidden", loggedIn);
   $("app").classList.toggle("hidden", !loggedIn);
+}
+
+function showView(name) {
+  $("alertsView").classList.toggle("hidden", name !== "alerts");
+  $("logsView").classList.toggle("hidden", name !== "logs");
+  $("tabAlerts").classList.toggle("active", name === "alerts");
+  $("tabLogs").classList.toggle("active", name === "logs");
+  if (name === "logs") loadLogs();
 }
 
 function setLive(on) {
@@ -128,8 +173,13 @@ function setLive(on) {
 function logout() {
   disconnectWS();
   token = null;
+  isAdmin = false;
   sessionStorage.removeItem("token");
   show(false);
+}
+
+function authHeaders(extra) {
+  return Object.assign({ Authorization: "Bearer " + token }, extra || {});
 }
 
 async function login() {
@@ -164,6 +214,32 @@ function cell(tr, text, cls) {
   return td;
 }
 
+/* ---------- Alerts ---------- */
+
+const NEXT = {
+  open: { label: "Xác nhận", to: "acknowledged" },
+  acknowledged: { label: "Đóng", to: "closed" },
+};
+
+async function changeStatus(id, to, btn) {
+  btn.disabled = true;
+  $("loadError").textContent = "";
+  try {
+    const res = await fetch("/alerts/" + id, {
+      method: "PATCH",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ status: to }),
+    });
+    if (res.status === 401) { logout(); return; }
+    if (res.status === 403) { $("loadError").textContent = "Bạn không có quyền đổi trạng thái"; btn.disabled = false; return; }
+    if (!res.ok) { $("loadError").textContent = "Lỗi " + res.status; btn.disabled = false; return; }
+    await loadAlerts();
+  } catch (e) {
+    $("loadError").textContent = "Không kết nối được server";
+    btn.disabled = false;
+  }
+}
+
 function renderRow(a) {
   const tr = document.createElement("tr");
   cell(tr, new Date(a.created_at).toLocaleString("vi-VN"));
@@ -172,6 +248,16 @@ function renderRow(a) {
   cell(tr, a.ip || "-");
   cell(tr, a.status);
   cell(tr, a.message || "-", "msg");
+  const act = document.createElement("td");
+  const next = NEXT[a.status];
+  if (isAdmin && next) {
+    const b = document.createElement("button");
+    b.className = "small";
+    b.textContent = next.label;
+    b.onclick = () => changeStatus(a.id, next.to, b);
+    act.appendChild(b);
+  }
+  tr.appendChild(act);
   return tr;
 }
 
@@ -192,7 +278,7 @@ async function loadAlerts() {
 
   let res;
   try {
-    res = await fetch("/alerts?" + p, { headers: { Authorization: "Bearer " + token } });
+    res = await fetch("/alerts?" + p, { headers: authHeaders() });
   } catch (e) {
     $("loadError").textContent = "Không kết nối được server";
     return;
@@ -207,12 +293,58 @@ async function loadAlerts() {
   if (data.items.length === 0) {
     const tr = document.createElement("tr");
     const td = cell(tr, "Không có alert nào", "muted empty");
-    td.colSpan = 6;
+    td.colSpan = 7;
     body.appendChild(tr);
   }
   for (const a of data.items) body.appendChild(renderRow(a));
   updatePager();
 }
+
+/* ---------- Logs ---------- */
+
+async function loadLogs() {
+  $("lError").textContent = "";
+  const p = new URLSearchParams({ limit: PAGE, offset: lOffset });
+  if ($("lQ").value.trim()) p.set("q", $("lQ").value.trim());
+  if ($("lSource").value) p.set("source", $("lSource").value);
+
+  let res;
+  try {
+    res = await fetch("/logs?" + p, { headers: authHeaders() });
+  } catch (e) {
+    $("lError").textContent = "Không kết nối được server";
+    return;
+  }
+  if (res.status === 401) { logout(); return; }
+  if (!res.ok) { $("lError").textContent = "Lỗi " + res.status; return; }
+
+  const data = await res.json();
+  lTotal = data.total;
+  const body = $("lRows");
+  body.replaceChildren();
+  if (data.items.length === 0) {
+    const tr = document.createElement("tr");
+    const td = cell(tr, "Không có log nào", "muted");
+    td.colSpan = 4;
+    body.appendChild(tr);
+  }
+  for (const l of data.items) {
+    const tr = document.createElement("tr");
+    cell(tr, new Date(l.created_at).toLocaleString("vi-VN"));
+    cell(tr, l.source);
+    cell(tr, l.ip || "-");
+    cell(tr, l.message, "msg");
+    body.appendChild(tr);
+  }
+  const page = Math.floor(lOffset / PAGE) + 1;
+  const pages = Math.max(1, Math.ceil(lTotal / PAGE));
+  $("lTotal").textContent = lTotal + " log";
+  $("lPageInfo").textContent = "Trang " + page + " / " + pages;
+  $("lPrevBtn").disabled = lOffset === 0;
+  $("lNextBtn").disabled = lOffset + PAGE >= lTotal;
+}
+
+function searchLogs() { lOffset = 0; loadLogs(); }
 
 /* ---------- Realtime ---------- */
 
@@ -283,10 +415,13 @@ function disconnectWS() {
 /* ---------- Khởi động ---------- */
 
 async function start() {
-  const me = await fetch("/auth/me", { headers: { Authorization: "Bearer " + token } });
+  const me = await fetch("/auth/me", { headers: authHeaders() });
   if (!me.ok) { logout(); return; }
-  $("who").textContent = (await me.json()).email;
+  const user = await me.json();
+  isAdmin = user.role === "admin";
+  $("who").textContent = user.email + " (" + user.role + ")";
   show(true);
+  showView("alerts");
   offset = 0;
   await loadAlerts();
   connectWS();
@@ -295,11 +430,18 @@ async function start() {
 $("loginBtn").onclick = login;
 $("password").addEventListener("keydown", (e) => { if (e.key === "Enter") login(); });
 $("logoutBtn").onclick = logout;
+$("tabAlerts").onclick = () => showView("alerts");
+$("tabLogs").onclick = () => showView("logs");
 $("refreshBtn").onclick = loadAlerts;
 $("fSeverity").onchange = () => { offset = 0; loadAlerts(); };
 $("fStatus").onchange = () => { offset = 0; loadAlerts(); };
 $("prevBtn").onclick = () => { offset = Math.max(0, offset - PAGE); loadAlerts(); };
 $("nextBtn").onclick = () => { offset += PAGE; loadAlerts(); };
+$("lSearchBtn").onclick = searchLogs;
+$("lQ").addEventListener("keydown", (e) => { if (e.key === "Enter") searchLogs(); });
+$("lSource").onchange = searchLogs;
+$("lPrevBtn").onclick = () => { lOffset = Math.max(0, lOffset - PAGE); loadLogs(); };
+$("lNextBtn").onclick = () => { lOffset += PAGE; loadLogs(); };
 
 if (token) start(); else show(false);
 </script>

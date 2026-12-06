@@ -26,3 +26,11 @@ def test_dashboard_connects_websocket_safely():
     assert "innerHTML" not in src
     # Token không được nằm trên URL của WebSocket
     assert "?token=" not in src
+
+def test_dashboard_has_ack_and_logs_features():
+    src = HTML.read_text(encoding="utf-8")
+    assert '"/alerts/"' in src or "/alerts/" in src   # PATCH /alerts/{id}
+    assert "PATCH" in src
+    assert "/logs?" in src
+    assert "innerHTML" not in src
+    assert "?token=" not in src

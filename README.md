@@ -32,3 +32,5 @@
 - Ngày 17: gắn WebSocket vào dashboard: alert mới tự hiện lên đầu bảng
 
 - Ngày 18: nút xác nhận alert trên dashboard (PATCH /alerts/{id}) + trang xem log
+
+- Ngày 19: script giả lập tấn công (tools/simulate.py) để demo dashboard"
