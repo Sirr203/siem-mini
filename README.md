@@ -34,3 +34,5 @@
 - Ngày 18: nút xác nhận alert trên dashboard (PATCH /alerts/{id}) + trang xem log
 
 - Ngày 19: script giả lập tấn công (tools/simulate.py) để demo dashboard"
+
+- Ngày 20: load test: bắn 10k log, đo throughput ingest và tốc độ worker xử lý
