@@ -36,3 +36,5 @@
 - Ngày 19: script giả lập tấn công (tools/simulate.py) để demo dashboard"
 
 - Ngày 20: load test: bắn 10k log, đo throughput ingest và tốc độ worker xử lý
+
+- Ngày 21: ghi kết quả load test vào README, nghỉ/buffer
