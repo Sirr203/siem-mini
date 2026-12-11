@@ -124,7 +124,7 @@ def test_new_rule_takes_effect_in_engine_without_restart(admin, db):
     assert r.status_code == 201
     rid = r.json()["id"]
 
-    time.sleep(11)  # worker nạp lại rule mỗi 10 giây
+    time.sleep(11)  # worker reloads rules every 10 seconds
 
     ip = f"10.{random.randint(100, 250)}.{random.randint(0, 255)}.{random.randint(1, 254)}"
     requests.post(f"{API}/ingest",
@@ -137,9 +137,9 @@ def test_new_rule_takes_effect_in_engine_without_restart(admin, db):
         time.sleep(0.3)
     assert count == 1
 
-    # Rule đã có alert thì không được xóa
+    # A rule that already has alerts must not be deleted
     assert requests.delete(f"{WEB}/rules/{rid}", headers=admin, timeout=5).status_code == 409
 
-    # Dọn dẹp: xóa alert test rồi xóa rule
+    # Cleanup: delete the test alert, then delete the rule
     db.execute("DELETE FROM alerts WHERE rule_id = %s", (rid,))
     assert requests.delete(f"{WEB}/rules/{rid}", headers=admin, timeout=5).status_code == 204

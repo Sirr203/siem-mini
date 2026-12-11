@@ -56,7 +56,7 @@ def login(body: LoginIn):
         ).fetchone()
     hashed = row[1] if row else None
     if not verify_password(body.password, hashed):
-        # Cùng một thông báo cho "sai email" và "sai mật khẩu"
+        # Use the same error message for "wrong email" and "wrong password"
         raise HTTPException(401, "Invalid email or password")
     token = create_token(row[0], body.email, row[2])
     return {"access_token": token, "token_type": "bearer", "expires_in": TOKEN_TTL}

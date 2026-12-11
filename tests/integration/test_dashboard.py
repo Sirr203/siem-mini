@@ -15,7 +15,7 @@ def test_dashboard_is_served():
 
 
 def test_dashboard_never_uses_innerhtml():
-    # Nội dung log do kẻ tấn công kiểm soát: chèn bằng innerHTML là lỗ hổng XSS
+    # Log content is attacker-controlled: inserting it via innerHTML is an XSS vulnerability
     src = HTML.read_text(encoding="utf-8")
     assert "innerHTML" not in src
     assert "document.write" not in src
@@ -24,7 +24,7 @@ def test_dashboard_connects_websocket_safely():
     src = HTML.read_text(encoding="utf-8")
     assert "/ws/alerts" in src
     assert "innerHTML" not in src
-    # Token không được nằm trên URL của WebSocket
+    # The token must not appear in the WebSocket URL
     assert "?token=" not in src
 
 def test_dashboard_has_ack_and_logs_features():

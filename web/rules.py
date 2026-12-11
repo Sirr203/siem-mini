@@ -25,7 +25,7 @@ class RuleIn(BaseModel):
     @classmethod
     def pattern_must_be_valid_regex(cls, v: str) -> str:
         try:
-            compiled = re.compile(v)  # worker dùng đúng engine này, nên validate bằng nó
+            compiled = re.compile(v)  # the worker uses this exact engine, so validate with it
         except re.error as e:
             raise ValueError(f"invalid regex: {e}")
         if compiled.search(""):

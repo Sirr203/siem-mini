@@ -40,7 +40,7 @@ def load_rules(conn):
 
 
 def threshold_reached(rds, rule, ip, log_id):
-    """Đếm số log khớp rule theo từng IP trong cửa sổ trượt."""
+    """Count logs matching a rule per IP within the sliding window."""
     if rule.threshold <= 1:
         return True
     key = f"thr:{rule.id}:{ip or 'none'}"
@@ -55,7 +55,7 @@ def threshold_reached(rds, rule, ip, log_id):
         logger.info("below threshold rule='%s' ip=%s count=%d/%d",
                     rule.name, ip, count, rule.threshold)
         return False
-    # Chỉ báo 1 lần mỗi cửa sổ cho mỗi IP
+    # Alert only once per window per IP
     return bool(rds.set(f"{key}:fired", 1, nx=True, ex=rule.window_seconds))
 
 

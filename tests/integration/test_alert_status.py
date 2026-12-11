@@ -46,7 +46,7 @@ def alert_id(admin):
         if items:
             return items[0]["id"]
         time.sleep(0.3)
-    pytest.fail("worker không sinh alert")
+    pytest.fail("worker did not produce an alert")
 
 
 def patch(alert_id, status, headers=None):

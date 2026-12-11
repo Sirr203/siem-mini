@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -57,9 +57,9 @@
   <h1 style="margin-top:0">SIEM mini</h1>
   <label for="email">Email</label>
   <input id="email" type="text" autocomplete="username" value="admin@siem.local">
-  <label for="password">Mật khẩu</label>
+  <label for="password">Password</label>
   <input id="password" type="password" autocomplete="current-password">
-  <button id="loginBtn" class="primary">Đăng nhập</button>
+  <button id="loginBtn" class="primary">Sign in</button>
   <div id="loginError" class="error"></div>
 </section>
 
@@ -73,70 +73,70 @@
     <div>
       <span id="live" class="live off">● Offline</span>
       <span id="who" class="muted"></span>
-      <button id="logoutBtn">Đăng xuất</button>
+      <button id="logoutBtn">Sign out</button>
     </div>
   </header>
   <main>
     <div id="alertsView" class="card">
       <div class="toolbar">
-        <label>Mức độ
+        <label>Severity
           <select id="fSeverity">
-            <option value="">Tất cả</option>
+            <option value="">All</option>
             <option>CRITICAL</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option>
           </select>
         </label>
-        <label>Trạng thái
+        <label>Status
           <select id="fStatus">
-            <option value="">Tất cả</option>
+            <option value="">All</option>
             <option>open</option><option>acknowledged</option><option>closed</option>
           </select>
         </label>
-        <button id="refreshBtn">Làm mới</button>
+        <button id="refreshBtn">Refresh</button>
         <span class="spacer"></span>
         <span id="total" class="muted"></span>
       </div>
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Thời gian</th><th>Mức độ</th><th>Rule</th><th>IP</th><th>Trạng thái</th><th>Nội dung log</th><th></th></tr>
+            <tr><th>Time</th><th>Severity</th><th>Rule</th><th>IP</th><th>Status</th><th>Log message</th><th></th></tr>
           </thead>
           <tbody id="rows"></tbody>
         </table>
       </div>
       <div id="loadError" class="error"></div>
       <footer>
-        <button id="prevBtn">← Trước</button>
+        <button id="prevBtn">← Previous</button>
         <span id="pageInfo" class="muted"></span>
-        <button id="nextBtn">Sau →</button>
+        <button id="nextBtn">Next →</button>
       </footer>
     </div>
 
     <div id="logsView" class="card hidden">
       <div class="toolbar">
-        <input id="lQ" type="text" placeholder="Tìm trong nội dung log..." maxlength="200" style="min-width:240px">
-        <label>Nguồn
+        <input id="lQ" type="text" placeholder="Search log messages..." maxlength="200" style="min-width:240px">
+        <label>Source
           <select id="lSource">
-            <option value="">Tất cả</option>
+            <option value="">All</option>
             <option>nginx-main</option><option>ssh-server</option><option>demo-app</option>
           </select>
         </label>
-        <button id="lSearchBtn" class="primary">Tìm</button>
+        <button id="lSearchBtn" class="primary">Search</button>
         <span class="spacer"></span>
         <span id="lTotal" class="muted"></span>
       </div>
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Thời gian</th><th>Nguồn</th><th>IP</th><th>Nội dung log</th></tr>
+            <tr><th>Time</th><th>Source</th><th>IP</th><th>Log message</th></tr>
           </thead>
           <tbody id="lRows"></tbody>
         </table>
       </div>
       <div id="lError" class="error"></div>
       <footer>
-        <button id="lPrevBtn">← Trước</button>
+        <button id="lPrevBtn">← Previous</button>
         <span id="lPageInfo" class="muted"></span>
-        <button id="lNextBtn">Sau →</button>
+        <button id="lNextBtn">Next →</button>
       </footer>
     </div>
   </main>
@@ -192,7 +192,7 @@ async function login() {
       body: JSON.stringify({ email: $("email").value, password: $("password").value }),
     });
     if (!res.ok) {
-      $("loginError").textContent = res.status === 401 ? "Sai email hoặc mật khẩu" : "Lỗi " + res.status;
+      $("loginError").textContent = res.status === 401 ? "Invalid email or password" : "Error " + res.status;
       return;
     }
     token = (await res.json()).access_token;
@@ -200,7 +200,7 @@ async function login() {
     $("password").value = "";
     await start();
   } catch (e) {
-    $("loginError").textContent = "Không kết nối được server";
+    $("loginError").textContent = "Cannot connect to server";
   } finally {
     $("loginBtn").disabled = false;
   }
@@ -208,7 +208,7 @@ async function login() {
 
 function cell(tr, text, cls) {
   const td = document.createElement("td");
-  td.textContent = text;            // textContent: log do kẻ tấn công viết, không được chèn như HTML
+  td.textContent = text;            // textContent: logs are written by attackers, so never insert them as HTML
   if (cls) td.className = cls;
   tr.appendChild(td);
   return td;
@@ -217,8 +217,8 @@ function cell(tr, text, cls) {
 /* ---------- Alerts ---------- */
 
 const NEXT = {
-  open: { label: "Xác nhận", to: "acknowledged" },
-  acknowledged: { label: "Đóng", to: "closed" },
+  open: { label: "Acknowledge", to: "acknowledged" },
+  acknowledged: { label: "Close", to: "closed" },
 };
 
 async function changeStatus(id, to, btn) {
@@ -231,11 +231,11 @@ async function changeStatus(id, to, btn) {
       body: JSON.stringify({ status: to }),
     });
     if (res.status === 401) { logout(); return; }
-    if (res.status === 403) { $("loadError").textContent = "Bạn không có quyền đổi trạng thái"; btn.disabled = false; return; }
-    if (!res.ok) { $("loadError").textContent = "Lỗi " + res.status; btn.disabled = false; return; }
+    if (res.status === 403) { $("loadError").textContent = "You do not have permission to change the status"; btn.disabled = false; return; }
+    if (!res.ok) { $("loadError").textContent = "Error " + res.status; btn.disabled = false; return; }
     await loadAlerts();
   } catch (e) {
-    $("loadError").textContent = "Không kết nối được server";
+    $("loadError").textContent = "Cannot connect to server";
     btn.disabled = false;
   }
 }
@@ -265,7 +265,7 @@ function updatePager() {
   const page = Math.floor(offset / PAGE) + 1;
   const pages = Math.max(1, Math.ceil(total / PAGE));
   $("total").textContent = total + " alert";
-  $("pageInfo").textContent = "Trang " + page + " / " + pages;
+  $("pageInfo").textContent = "Page " + page + " / " + pages;
   $("prevBtn").disabled = offset === 0;
   $("nextBtn").disabled = offset + PAGE >= total;
 }
@@ -280,11 +280,11 @@ async function loadAlerts() {
   try {
     res = await fetch("/alerts?" + p, { headers: authHeaders() });
   } catch (e) {
-    $("loadError").textContent = "Không kết nối được server";
+    $("loadError").textContent = "Cannot connect to server";
     return;
   }
   if (res.status === 401) { logout(); return; }
-  if (!res.ok) { $("loadError").textContent = "Lỗi " + res.status; return; }
+  if (!res.ok) { $("loadError").textContent = "Error " + res.status; return; }
 
   const data = await res.json();
   total = data.total;
@@ -292,7 +292,7 @@ async function loadAlerts() {
   body.replaceChildren();
   if (data.items.length === 0) {
     const tr = document.createElement("tr");
-    const td = cell(tr, "Không có alert nào", "muted empty");
+    const td = cell(tr, "No alerts", "muted empty");
     td.colSpan = 7;
     body.appendChild(tr);
   }
@@ -312,11 +312,11 @@ async function loadLogs() {
   try {
     res = await fetch("/logs?" + p, { headers: authHeaders() });
   } catch (e) {
-    $("lError").textContent = "Không kết nối được server";
+    $("lError").textContent = "Cannot connect to server";
     return;
   }
   if (res.status === 401) { logout(); return; }
-  if (!res.ok) { $("lError").textContent = "Lỗi " + res.status; return; }
+  if (!res.ok) { $("lError").textContent = "Error " + res.status; return; }
 
   const data = await res.json();
   lTotal = data.total;
@@ -324,7 +324,7 @@ async function loadLogs() {
   body.replaceChildren();
   if (data.items.length === 0) {
     const tr = document.createElement("tr");
-    const td = cell(tr, "Không có log nào", "muted");
+    const td = cell(tr, "No logs", "muted");
     td.colSpan = 4;
     body.appendChild(tr);
   }
@@ -339,7 +339,7 @@ async function loadLogs() {
   const page = Math.floor(lOffset / PAGE) + 1;
   const pages = Math.max(1, Math.ceil(lTotal / PAGE));
   $("lTotal").textContent = lTotal + " log";
-  $("lPageInfo").textContent = "Trang " + page + " / " + pages;
+  $("lPageInfo").textContent = "Page " + page + " / " + pages;
   $("lPrevBtn").disabled = lOffset === 0;
   $("lNextBtn").disabled = lOffset + PAGE >= lTotal;
 }
@@ -358,7 +358,7 @@ function onAlert(a) {
   if (!matchesFilters(a)) return;
   total += 1;
   updatePager();
-  if (offset !== 0) return;          // đang xem trang cũ: chỉ cập nhật tổng, không chèn dòng
+  if (offset !== 0) return;          // viewing an older page: only update the total, do not insert rows
   const body = $("rows");
   const empty = body.querySelector("td.empty");
   if (empty) empty.parentElement.remove();
@@ -378,7 +378,7 @@ function connectWS() {
   const sock = new WebSocket(proto + location.host + "/ws/alerts");
   ws = sock;
 
-  // Token gửi trong tin nhắn đầu tiên, không đặt trên URL
+  // Token sent in the first message, not in the URL
   sock.onopen = () => sock.send(JSON.stringify({ token }));
 
   sock.onmessage = (ev) => {
@@ -387,7 +387,7 @@ function connectWS() {
     if (msg.type === "ready") {
       wsRetry = 0;
       setLive(true);
-      if (needReload) { needReload = false; loadAlerts(); }   // bù các alert bị lỡ lúc mất kết nối
+      if (needReload) { needReload = false; loadAlerts(); }   // backfill alerts missed while disconnected
     } else if (msg.type === "alert") {
       onAlert(msg);
     }
@@ -397,7 +397,7 @@ function connectWS() {
     if (ws !== sock) return;
     setLive(false);
     if (!wantLive) return;
-    if (ev.code === 1008) { logout(); return; }   // token sai hoặc hết hạn
+    if (ev.code === 1008) { logout(); return; }   // invalid or expired token
     needReload = true;
     const delay = Math.min(15000, 1000 * 2 ** wsRetry);
     wsRetry += 1;
@@ -412,7 +412,7 @@ function disconnectWS() {
   setLive(false);
 }
 
-/* ---------- Khởi động ---------- */
+/* ---------- Startup ---------- */
 
 async function start() {
   const me = await fetch("/auth/me", { headers: authHeaders() });

@@ -16,7 +16,7 @@ class Rule:
 
 
 def compile_rules(rows):
-    """rows: (id, name, pattern, severity, threshold, window_seconds). Regex sai thì bỏ qua."""
+    """rows: (id, name, pattern, severity, threshold, window_seconds). Invalid regexes are skipped."""
     rules = []
     for rule_id, name, pattern, severity, threshold, window in rows:
         try:
