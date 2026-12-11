@@ -17,7 +17,7 @@ def db():
 
 
 def random_ip():
-    # IP ngẫu nhiên mỗi lần chạy, để bộ đếm cũ trong Redis không ảnh hưởng test
+    # Random IP on each run so old counters in Redis do not affect the test
     return f"10.{random.randint(100, 250)}.{random.randint(0, 255)}.{random.randint(1, 254)}"
 
 
@@ -51,14 +51,14 @@ def wait_for_alert(db, ip, rule, timeout=10):
 
 
 def flush_queue(db):
-    """Queue là FIFO và chỉ có 1 worker: khi alert của IP 'sentinel' xuất hiện
-    thì mọi log gửi trước đó đã được xử lý xong."""
+    """The queue is FIFO and there is only 1 worker: when the 'sentinel' IP alert
+    appears, every log sent before it has already been processed."""
     ip = random_ip()
     send("nginx-main", ip, "GET /../sentinel 200")
-    assert wait_for_alert(db, ip, "Path traversal"), "worker không xử lý sentinel"
+    assert wait_for_alert(db, ip, "Path traversal"), "worker did not process the sentinel"
 
 
-# ---------- Rule khớp ngay ----------
+# ---------- Rules that match immediately ----------
 
 def test_path_traversal_creates_critical_alert(db):
     ip = random_ip()
@@ -83,22 +83,22 @@ def test_normal_log_creates_no_alert(db):
     assert alerts_for(db, ip) == []
 
 
-# ---------- Rule theo ngưỡng ----------
+# ---------- Threshold-based rules ----------
 
 def test_login_failed_needs_10_attempts(db):
     ip = random_ip()
     for _ in range(9):
         send("ssh-server", ip, "Failed password for root")
     flush_queue(db)
-    assert alerts_for(db, ip) == [], "9 lần chưa được báo"
+    assert alerts_for(db, ip) == [], "no alert after 9 attempts"
 
     send("ssh-server", ip, "Failed password for root")
     assert wait_for_alert(db, ip, "Login failed")
 
-    send("ssh-server", ip, "Failed password for root")  # lần 11
+    send("ssh-server", ip, "Failed password for root")  # 11th attempt
     flush_queue(db)
     rows = [a for a in alerts_for(db, ip) if a[0] == "Login failed"]
-    assert len(rows) == 1, "lần 11 không được báo lặp"
+    assert len(rows) == 1, "the 11th attempt must not alert again"
     assert rows[0][1] == "HIGH"
 
 
@@ -124,7 +124,7 @@ def test_404_burst_after_15_requests(db):
     assert ("404 burst", "MEDIUM") in alerts_for(db, ip)
 
 
-# ---------- Validate của ingest-api ----------
+# ---------- ingest-api validation ----------
 
 def test_unknown_source_returns_404():
     assert send("khong-ton-tai", "10.0.0.1", "test").status_code == 404

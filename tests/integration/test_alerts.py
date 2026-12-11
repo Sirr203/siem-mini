@@ -24,7 +24,7 @@ def get(admin, **params):
 
 @pytest.fixture(scope="module")
 def seeded_ip(admin):
-    """Một log khớp 2 rule (Path traversal + SQL injection) -> đúng 2 alert CRITICAL cho IP này."""
+    """One log matches 2 rules (Path traversal + SQL injection) -> exactly 2 CRITICAL alerts for this IP."""
     ip = f"10.{random.randint(100, 250)}.{random.randint(0, 255)}.{random.randint(1, 254)}"
     requests.post(f"{API}/ingest", json={
         "source": "nginx-main", "ip": ip,
@@ -35,7 +35,7 @@ def seeded_ip(admin):
         if get(admin, ip=ip).json()["total"] >= 2:
             return ip
         time.sleep(0.3)
-    pytest.fail("worker không sinh đủ 2 alert")
+    pytest.fail("worker did not produce 2 alerts")
 
 
 def test_requires_token():

@@ -1,6 +1,6 @@
-"""Load test: bắn N log vào ingest-api, đo throughput và thời gian worker xử lý hết queue.
+"""Load test: send N logs to ingest-api, measure throughput and time for the worker to drain the queue.
 
-  python tools/loadtest.py                      # 10000 log, 20 luồng
+  python tools/loadtest.py                      # 10000 logs, 20 threads
   python tools/loadtest.py -n 2000 -w 10
 """
 import argparse
@@ -18,9 +18,9 @@ MESSAGES = [
     ("nginx-main", "GET /index.html 200"),
     ("nginx-main", "GET /api/items?id=5 200"),
     ("demo-app", "user logged in successfully"),
-    ("nginx-main", "GET /../../etc/passwd 200"),       # khớp Path traversal
-    ("ssh-server", "Failed password for root"),        # khớp Login failed (theo ngưỡng)
-    ("nginx-main", "GET /missing 404"),                # khớp 404 burst (theo ngưỡng)
+    ("nginx-main", "GET /../../etc/passwd 200"),       # matches Path traversal
+    ("ssh-server", "Failed password for root"),        # matches Login failed (threshold-based)
+    ("nginx-main", "GET /missing 404"),                # matches 404 burst (threshold-based)
 ]
 
 
@@ -54,11 +54,11 @@ def main():
     rds = redis.Redis.from_url(args.redis, decode_responses=True)
     backlog = rds.llen(QUEUE)
     if backlog:
-        print(f"Cảnh báo: queue đang có sẵn {backlog} log, số đo thời gian xử lý sẽ bị lệch.")
+        print(f"Warning: the queue already has {backlog} logs; drain-time measurements will be skewed.")
 
     per = args.total // args.workers
     total = per * args.workers
-    print(f"Bắn {total} log bằng {args.workers} luồng...")
+    print(f"Sending {total} logs with {args.workers} threads...")
 
     t0 = time.perf_counter()
     with ThreadPoolExecutor(args.workers) as ex:
@@ -69,24 +69,24 @@ def main():
     errors = sum(r[1] for r in results)
     ok = total - errors
 
-    # Chờ worker xử lý hết queue
+    # Wait for the worker to drain the queue
     t1 = time.perf_counter()
     peak = rds.llen(QUEUE)
     while rds.llen(QUEUE) > 0 and time.perf_counter() - t1 < 600:
         time.sleep(0.2)
     drain_time = time.perf_counter() - t1
-    time.sleep(1)  # log cuối cùng có thể còn đang được xử lý
+    time.sleep(1)  # the last log may still be processing
 
     def pct(p):
         return lat[min(len(lat) - 1, int(len(lat) * p))] * 1000
 
     print()
-    print(f"Ingest:   {ok}/{total} thành công, {errors} lỗi")
-    print(f"          {ok / send_time:.0f} log/giây ({send_time:.1f}s)")
+    print(f"Ingest:   {ok}/{total} successful, {errors} errors")
+    print(f"          {ok / send_time:.0f} logs/sec ({send_time:.1f}s)")
     print(f"          latency p50={pct(0.50):.0f}ms  p95={pct(0.95):.0f}ms  p99={pct(0.99):.0f}ms")
-    print(f"Queue:    còn {peak} log khi ngừng bắn, worker xử lý hết sau {drain_time:.1f}s")
+    print(f"Queue:    {peak} logs remaining when sending stopped; worker drained them in {drain_time:.1f}s")
     if peak:
-        print(f"Worker:   ~{peak / max(drain_time, 0.001):.0f} log/giây (ước tính trong lúc dọn queue)")
+        print(f"Worker:   ~{peak / max(drain_time, 0.001):.0f} logs/sec (estimated while draining the queue)")
 
 
 if __name__ == "__main__":

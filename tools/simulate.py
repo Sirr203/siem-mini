@@ -1,9 +1,9 @@
-"""Giả lập kẻ tấn công bắn log vào ingest-api.
+"""Simulate an attacker sending logs to ingest-api.
 
-Ví dụ:
-  python tools/simulate.py                  # chạy mãi, Ctrl+C để dừng
-  python tools/simulate.py --rounds 3       # 3 vòng rồi dừng
-  python tools/simulate.py --only sqli ssh  # chỉ vài kịch bản
+Examples:
+  python tools/simulate.py                  # run forever, Ctrl+C to stop
+  python tools/simulate.py --rounds 3       # 3 rounds then stop
+  python tools/simulate.py --only sqli ssh  # only a few scenarios
 """
 import argparse
 import random
@@ -16,7 +16,7 @@ API = "http://localhost:8000"
 
 
 def rand_ip():
-    # IP ngẫu nhiên mỗi đợt: bộ đếm theo ngưỡng của worker tính riêng từng IP
+    # Random IP each wave: the worker's threshold counters are tracked per IP
     return f"203.0.{random.randint(1, 254)}.{random.randint(1, 254)}"
 
 
@@ -77,10 +77,10 @@ def run_wave(api, name, delay):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--api", default=API)
-    p.add_argument("--rounds", type=int, default=0, help="0 = chạy mãi")
-    p.add_argument("--only", nargs="+", choices=list(ATTACKS), help="chỉ chạy các kịch bản này")
-    p.add_argument("--delay", type=float, default=0.05, help="giây giữa 2 log")
-    p.add_argument("--pause", type=float, default=2.0, help="giây giữa 2 đợt")
+    p.add_argument("--rounds", type=int, default=0, help="0 = run forever")
+    p.add_argument("--only", nargs="+", choices=list(ATTACKS), help="only run these scenarios")
+    p.add_argument("--delay", type=float, default=0.05, help="seconds between logs")
+    p.add_argument("--pause", type=float, default=2.0, help="seconds between waves")
     args = p.parse_args()
 
     names = args.only or list(ATTACKS)
@@ -91,12 +91,12 @@ def main():
             wave = random.sample(names, k=len(names)) + ["normal"]
             for name in wave:
                 ip, rule = run_wave(args.api, name, args.delay)
-                print(f"[{n}] {name:<9} ip={ip:<16} -> {rule or 'không có alert'}")
+                print(f"[{n}] {name:<9} ip={ip:<16} -> {rule or 'no alert'}")
                 time.sleep(args.pause)
     except KeyboardInterrupt:
-        print("\nDừng.")
+        print("\nStopped.")
     except requests.RequestException as e:
-        sys.exit(f"Không gọi được ingest-api ({args.api}): {e}")
+        sys.exit(f"Could not reach ingest-api ({args.api}): {e}")
 
 
 if __name__ == "__main__":

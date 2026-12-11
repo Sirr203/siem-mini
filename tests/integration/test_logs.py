@@ -24,7 +24,7 @@ def get(admin, **params):
 
 @pytest.fixture(scope="module")
 def seeded():
-    """3 log chứa cùng một marker: 2 từ nginx-main, 1 từ demo-app. Không khớp rule nào."""
+    """3 logs contain the same marker: 2 from nginx-main, 1 from demo-app. Matches no rules."""
     marker = f"mk{uuid.uuid4().hex[:10]}"
     ip = f"10.{random.randint(100, 250)}.{random.randint(0, 255)}.{random.randint(1, 254)}"
     ids = []
@@ -49,7 +49,7 @@ def test_search_finds_log_case_insensitive(admin, seeded):
 
 
 def test_wildcards_are_literal(admin, seeded):
-    # "%" hay "_" không được hiểu là ký tự đại diện
+    # "%" and "_" must be treated as literal characters, not wildcards
     assert get(admin, q=seeded["marker"] + "%").json()["total"] == 0
     assert get(admin, q=seeded["marker"][:-1] + "_").json()["total"] == 0
 
@@ -69,7 +69,7 @@ def test_pagination(admin, seeded):
     assert len(p1["items"]) == 2 and len(p2["items"]) == 1
     ids = [i["id"] for i in p1["items"] + p2["items"]]
     assert len(set(ids)) == 3
-    assert ids == sorted(ids, reverse=True)  # mới nhất trước
+    assert ids == sorted(ids, reverse=True)  # newest first
 
 
 def test_time_filter(admin, seeded):

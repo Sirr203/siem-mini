@@ -63,8 +63,8 @@ def ingest(log: LogIn):
             """,
             (row[0], str(log.ip) if log.ip else None, log.message, log.raw),
         ).fetchone()
-    # Ra khỏi khối "with" nghĩa là DB đã commit xong, lúc này mới đẩy lên queue
-    # để worker không bao giờ đọc phải id chưa tồn tại.
+    # Leaving the "with" block means the DB transaction has committed; only now
+    # push to the queue so the worker never reads an id that does not exist yet.
 
     queued = True
     try:

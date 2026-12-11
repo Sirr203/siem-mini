@@ -39,13 +39,13 @@ def test_valid_token_receives_new_alert(token):
         deadline = time.time() + 10
         while time.time() < deadline:
             event = json.loads(ws.recv(timeout=10))
-            if event["ip"] == ip:  # bỏ qua alert của test khác
+            if event["ip"] == ip:  # skip alerts from other tests
                 assert event["type"] == "alert"
                 assert event["rule"] == "Path traversal"
                 assert event["severity"] == "CRITICAL"
                 assert event["status"] == "open"
                 return
-        pytest.fail("không nhận được alert qua WebSocket")
+        pytest.fail("no alert received over WebSocket")
 
 
 def test_normal_log_pushes_nothing(token):

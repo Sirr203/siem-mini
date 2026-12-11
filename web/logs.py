@@ -14,7 +14,7 @@ DETAIL_KEYS = ["id", "source", "ip", "message", "raw", "created_at"]
 
 
 def escape_like(s: str) -> str:
-    # Để %, _ người dùng gõ vào được hiểu là ký tự thường, không phải ký tự đại diện
+    # Treat %, _ typed by users as literal characters, not wildcards
     return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 

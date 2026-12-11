@@ -11,15 +11,15 @@ router = APIRouter()
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 CHANNEL = "alerts:new"
-AUTH_TIMEOUT = 5  # giây
+AUTH_TIMEOUT = 5  # seconds
 
 
 @router.websocket("/ws/alerts")
 async def ws_alerts(ws: WebSocket):
     await ws.accept()
 
-    # Tin nhắn đầu tiên bắt buộc là {"token": "<JWT>"}. Không gửi token qua URL
-    # vì URL hay bị ghi lại trong log.
+    # The first message must be {"token": "<JWT>"}. Do not send the token in the URL
+    # because URLs are often recorded in logs.
     try:
         first = await asyncio.wait_for(ws.receive_text(), timeout=AUTH_TIMEOUT)
         user = decode_token(json.loads(first).get("token"))
@@ -41,7 +41,7 @@ async def ws_alerts(ws: WebSocket):
 
     async def watch_client():
         while True:
-            await ws.receive_text()  # ném WebSocketDisconnect khi client đóng
+            await ws.receive_text()  # raises WebSocketDisconnect when the client disconnects
 
     tasks = [asyncio.create_task(forward()), asyncio.create_task(watch_client())]
     try:

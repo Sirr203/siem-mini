@@ -1,18 +1,18 @@
 # SIEM mini
 
-Hệ thống thu thập log, phát hiện tấn công và cảnh báo realtime, chạy hoàn toàn local bằng Docker Compose. Không phụ thuộc dịch vụ bên ngoài.
+A log collection, attack detection, and real-time alerting system that runs entirely locally with Docker Compose. No external services required.
 
-Log đi qua pipeline bất đồng bộ: **ingest-api → Redis queue → rule-engine → Postgres → dashboard (WebSocket)**.
+Logs flow through an asynchronous pipeline: **ingest-api → Redis queue → rule-engine → Postgres → dashboard (WebSocket)**.
 
-## Kiến trúc
+## Architecture
 
 ```mermaid
 flowchart LR
-    S[Nguồn log<br/>nginx / ssh / app] -->|HTTP POST /ingest| I[ingest-api]
-    I -->|ghi raw_logs| P[(Postgres)]
+    S[Log sources<br/>nginx / ssh / app] -->|HTTP POST /ingest| I[ingest-api]
+    I -->|write raw_logs| P[(Postgres)]
     I -->|LPUSH id| Q[(Redis queue)]
     Q -->|BRPOP| R[rule-engine]
-    R -->|đọc log, ghi alerts| P
+    R -->|read logs, write alerts| P
     R -->|PUBLISH alerts:new| Q
     Q -->|SUBSCRIBE| W[web]
     W -->|WebSocket| D[Dashboard]
@@ -20,61 +20,61 @@ flowchart LR
     W --> P
 ```
 
-| Service | Vai trò |
+| Service | Role |
 |---|---|
-| `ingest-api` | Nhận log, validate, ghi `raw_logs`, đẩy id vào queue |
-| `rule-engine` | Worker lấy id từ queue, chạy rule (regex và ngưỡng theo cửa sổ trượt), sinh alert |
-| `web` | Đăng nhập JWT, CRUD rule, xem alert/log, đổi trạng thái alert, WebSocket realtime, phục vụ dashboard |
-| `postgres` | Lưu `users`, `sources`, `raw_logs`, `rules`, `alerts` |
-| `redis` | Hàng đợi ingest ↔ engine, bộ đếm ngưỡng, pub/sub alert |
+| `ingest-api` | Receives logs, validates them, writes `raw_logs`, pushes ids to the queue |
+| `rule-engine` | Worker pulls ids from the queue, runs rules (regex and sliding-window thresholds), generates alerts |
+| `web` | JWT login, rule CRUD, alert/log viewing, alert status changes, realtime WebSocket, serves the dashboard |
+| `postgres` | Stores `users`, `sources`, `raw_logs`, `rules`, `alerts` |
+| `redis` | Ingest ↔ engine queue, threshold counters, alert pub/sub |
 
-## Chạy thử
+## Running it
 
 ```bash
-cp .env.example .env        # sửa JWT_SECRET: openssl rand -hex 32
+cp .env.example .env        # set JWT_SECRET: openssl rand -hex 32
 docker compose up -d --build
 ```
 
-Áp schema và dữ liệu mẫu (lần đầu):
+Apply the schema and sample data (first time):
 ```bash
 for f in db/00*.sql; do docker compose exec -T postgres psql -U siem -d siem < "$f"; done
 ```
 
-- Dashboard: http://localhost:8001 (tài khoản dev `admin@siem.local` / `admin123`, **đổi trước khi công khai**)
+- Dashboard: http://localhost:8001 (dev account `admin@siem.local` / `admin123`, **change before exposing publicly**)
 - Ingest API: http://localhost:8000/docs
 
-Bắn log giả lập tấn công:
+Send simulated attack logs:
 ```bash
 python tools/simulate.py --rounds 3
 ```
 
-## Rule mẫu
+## Sample rules
 
-| Rule | Điều kiện | Mức độ |
+| Rule | Condition | Severity |
 |---|---|---|
-| Path traversal | log chứa `../` | CRITICAL |
-| SQL injection | log chứa `union select` | CRITICAL |
-| Login failed | 10 lần thất bại / 1 IP / 5 phút | HIGH |
-| 404 burst | 15 lần 404 / 1 IP / 60 giây | MEDIUM |
+| Path traversal | log contains `../` | CRITICAL |
+| SQL injection | log contains `union select` | CRITICAL |
+| Login failed | 10 failed attempts / 1 IP / 5 minutes | HIGH |
+| 404 burst | 15 404s / 1 IP / 60 seconds | MEDIUM |
 
-Rule thêm, sửa, xóa qua API hoặc `PUT /rules/{id}`. Worker nạp lại rule mỗi 10 giây nên không cần restart.
+Add, update, and delete rules via the API or `PUT /rules/{id}`. The worker reloads rules every 10 seconds, so no restart is needed.
 
-## Điểm thiết kế đáng chú ý
+## Notable design decisions
 
-- **Bất đồng bộ:** ingest chỉ ghi DB và đẩy id vào queue rồi trả lời ngay. Việc phân tích nằm ở worker.
-- **Ghi DB trước, phát sau:** id chỉ được đẩy vào queue sau khi transaction commit, nên worker không bao giờ gặp id chưa tồn tại. Alert cũng ghi DB trước khi phát lên WebSocket, nên dashboard mất kết nối vẫn bù lại được khi nối lại.
-- **Idempotent:** ràng buộc `UNIQUE (rule_id, log_id)` trên `alerts` làm cho xử lý lại cùng một log không sinh alert trùng.
-- **Rule theo ngưỡng:** sorted set trong Redis làm cửa sổ trượt cho từng cặp (rule, IP), và chỉ báo một lần mỗi cửa sổ để không spam.
-- **Bảo mật:** mật khẩu bcrypt, thông báo lỗi đăng nhập giống nhau cho sai email và sai mật khẩu, phân quyền admin/viewer (401 và 403 tách bạch), regex rule được validate trước khi lưu, truy vấn tham số hóa, dashboard chỉ dùng `textContent` (log do kẻ tấn công kiểm soát), token WebSocket gửi trong tin nhắn đầu chứ không đặt trên URL.
+- **Asynchronous:** ingest only writes to the DB, pushes the id to the queue, and responds immediately. Analysis happens in the worker.
+- **Write DB first, publish later:** ids are pushed to the queue only after the transaction commits, so the worker never encounters an id that does not exist yet. Alerts are also written to the DB before being published over WebSocket, so the dashboard can catch up after reconnecting.
+- **Idempotent:** the `UNIQUE (rule_id, log_id)` constraint on `alerts` ensures that reprocessing the same log does not create duplicate alerts.
+- **Threshold-based rules:** a Redis sorted set provides a sliding window for each (rule, IP) pair, and alerts fire only once per window to avoid spam.
+- **Security:** bcrypt passwords, identical login error messages for wrong email and wrong password, admin/viewer authorization (401 and 403 kept separate), rule regex validated before saving, parameterized queries, dashboard uses only `textContent` (logs are controlled by attackers), WebSocket token sent in the first message instead of in the URL.
 
-## Kiểm thử
+## Testing
 
-- Unit test cho khớp rule: `cd rule-engine && pytest`
-- Integration test đi qua cả pipeline thật (bắn log, chờ alert, kiểm tra auth, phân quyền, WebSocket):
+- Unit tests for rule matching: `cd rule-engine && pytest`
+- Integration tests exercise the full pipeline (send logs, wait for alerts, check auth, authorization, WebSocket):
   ```bash
   cd tests/integration && pytest -v
   ```
-  Hiện có <điền số test> test.
+  There are currently <fill in the number of tests> tests.
 
 ## Load test
 
@@ -82,23 +82,23 @@ Rule thêm, sửa, xóa qua API hoặc `PUT /rules/{id}`. Worker nạp lại rul
 python tools/loadtest.py -n 10000 -w 20
 ```
 
-Môi trường: GitHub Codespaces, <điền nproc>-core, chạy cùng lúc cả 5 service và script bắn log.
+Environment: GitHub Codespaces, <fill in nproc>-core, running all 5 services and the log-sending script at the same time.
 
-| Chỉ số | Kết quả |
+| Metric | Result |
 |---|---|
-| Log gửi / thành công | 10.000 / 10.000 (0 lỗi) |
-| Throughput ingest | ~309 log/giây |
-| Latency ingest | p50 59ms, p95 104ms, p99 154ms |
-| Hàng đợi | worker theo kịp, queue không tồn đọng |
+| Logs sent / successful | 10,000 / 10,000 (0 errors) |
+| Ingest throughput | ~309 logs/second |
+| Ingest latency | p50 59ms, p95 104ms, p99 154ms |
+| Queue | worker keeps up, no queue backlog |
 
-<Nếu bạn đo thêm tốc độ worker: "Worker xử lý khoảng X log/giây khi dọn queue tồn đọng 5.000 log.">
+<If you also measure worker throughput: "The worker processes about X logs/second while draining a backlog of 5,000 logs.">
 
-Đây là số đo trên máy cấu hình thấp, chỉ mang tính tham khảo.
+These measurements were taken on a low-spec machine and are for reference only.
 
-## Hạn chế đã biết
+## Known limitations
 
-- Token WebSocket chỉ kiểm tra lúc kết nối, kết nối đang mở vẫn sống sau khi token hết hạn.
-- Queue Redis không lưu bền: nếu Redis bị tạo lại, các id chưa xử lý bị mất (log vẫn còn trong Postgres).
-- Regex phức tạp có thể chạy chậm (ReDoS). Chỉ admin được tạo rule.
-- Tìm kiếm log dùng `ILIKE`, chậm dần khi bảng lớn.
-- Mật khẩu mặc định chỉ dành cho dev.
+- The WebSocket token is only checked at connection time; an open connection stays alive after the token expires.
+- The Redis queue is not persistent: if Redis is recreated, unprocessed ids are lost (the logs remain in Postgres).
+- Complex regexes can run slowly (ReDoS). Only admins can create rules.
+- Log search uses `ILIKE`, which slows down as the table grows.
+- The default password is for development only.

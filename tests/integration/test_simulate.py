@@ -33,7 +33,7 @@ def test_each_attack_produces_expected_alert(admin, name):
         if rule in alert_rules(admin, ip):
             return
         time.sleep(0.3)
-    pytest.fail(f"kịch bản {name} không sinh alert '{rule}'")
+    pytest.fail(f"scenario {name} did not produce alert '{rule}'")
 
 
 def test_normal_traffic_produces_no_alert(admin):

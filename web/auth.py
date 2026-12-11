@@ -6,13 +6,13 @@ import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-JWT_SECRET = os.environ["JWT_SECRET"]  # thiếu là báo lỗi ngay khi khởi động
+JWT_SECRET = os.environ["JWT_SECRET"]  # missing value raises an error at startup
 JWT_ALG = "HS256"
-TOKEN_TTL = 3600  # 1 giờ
+TOKEN_TTL = 3600  # 1 hour
 
 bearer = HTTPBearer(auto_error=False)
 
-# Hash giả, để khi email không tồn tại vẫn tốn thời gian kiểm tra như email có thật
+# Dummy hash so that a nonexistent email still takes the same time to check as a real one
 _DUMMY_HASH = bcrypt.hashpw(b"dummy", bcrypt.gensalt(rounds=6))
 
 
@@ -48,7 +48,7 @@ def require_admin(user: dict = Depends(get_current_user)):
     return user
 
 def decode_token(token) -> dict:
-    """Dùng cho WebSocket. Token sai/hết hạn thì ném ValueError."""
+    """Used for WebSocket. Raises ValueError if the token is invalid/expired."""
     try:
         data = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALG])
         return {"id": int(data["sub"]), "email": data["email"], "role": data["role"]}
