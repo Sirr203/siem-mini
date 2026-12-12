@@ -30,25 +30,27 @@ flowchart LR
 | `postgres` | Stores `users`, `sources`, `raw_logs`, `rules`, `alerts` |
 | `redis` | Ingest ↔ engine queue, threshold counters, alert pub/sub |
 
-## Running it
+## Quick start
 
 ```bash
-cp .env.example .env        # set JWT_SECRET: openssl rand -hex 32
-docker compose up -d --build
+git clone https://github.com/Sirr203/siem-mini && cd siem-mini
+./tools/setup.sh
 ```
 
-Apply the schema and sample data (first time):
-```bash
-for f in db/00*.sql; do docker compose exec -T postgres psql -U siem -d siem < "$f"; done
-```
+The schema and sample data are applied automatically when Postgres first initializes. 
 
-- Dashboard: http://localhost:8001 (dev account `admin@siem.local` / `admin123`, **change before exposing publicly**)
+- Dashboard: http://localhost:8001
 - Ingest API: http://localhost:8000/docs
+
+Dev account: `admin@siem.local` / `admin123` (used by the tests). Before exposing the app publicly, run:
+`./tools/set_admin_password.sh '<new-password-12+-chars>'`
 
 Send simulated attack logs:
 ```bash
 python tools/simulate.py --rounds 3
 ```
+
+**Troubleshooting:** if Postgres fails with `Permission denied` on an init script, run `chmod 755 db && chmod 644 db/*.sql` and recreate the volume with `docker compose down -v`.
 
 ## Sample rules
 
@@ -59,7 +61,7 @@ python tools/simulate.py --rounds 3
 | Login failed | 10 failed attempts / 1 IP / 5 minutes | HIGH |
 | 404 burst | 15 404s / 1 IP / 60 seconds | MEDIUM |
 
-Add, update, and delete rules via the API or `PUT /rules/{id}`. The worker reloads rules every 10 seconds, so no restart is needed.
+Rules can be created, updated, and deleted via `POST/PUT/DELETE /rules` (admin only). The worker reloads rules every 10 seconds, so no restart is needed.
 
 ## Notable design decisions
 
@@ -76,7 +78,7 @@ Add, update, and delete rules via the API or `PUT /rules/{id}`. The worker reloa
   ```bash
   cd tests/integration && pytest -v
   ```
-  There are currently <fill in the number of tests> tests.
+  There are currently 64 tests.
 
 ## Load test
 
@@ -84,7 +86,7 @@ Add, update, and delete rules via the API or `PUT /rules/{id}`. The worker reloa
 python tools/loadtest.py -n 10000 -w 20
 ```
 
-Environment: GitHub Codespaces, <fill in nproc>-core, running all 5 services and the log-sending script at the same time.
+Environment: GitHub Codespaces, 2-core, running all 5 services and the log-sending script at the same time.
 
 | Metric | Result |
 |---|---|
@@ -93,14 +95,24 @@ Environment: GitHub Codespaces, <fill in nproc>-core, running all 5 services and
 | Ingest latency | p50 59ms, p95 104ms, p99 154ms |
 | Queue | worker keeps up, no queue backlog |
 
-<If you also measure worker throughput: "The worker processes about X logs/second while draining a backlog of 5,000 logs.">
 
 These measurements were taken on a low-spec machine and are for reference only.
+
+### Log search
+
+Query `message ILIKE '%keyword%'` on 500,000 logs:
+
+| | Plan | Time |
+|---|---|---|
+| No index | Parallel Seq Scan | 390 ms |
+| GIN trigram (`pg_trgm`) | Bitmap Index Scan | 0.2 ms |
+
+Trade-off: ingest throughput dropped from ~309 to ~268 logs/second because the index must be updated on every insert (approximate, the two runs used different sample sizes). Keywords shorter than 3 characters still scan the whole table.
 
 ## Known limitations
 
 - The WebSocket token is only checked at connection time; an open connection stays alive after the token expires.
 - The Redis queue is not persistent: if Redis is recreated, unprocessed ids are lost (the logs remain in Postgres).
 - Complex regexes can run slowly (ReDoS). Only admins can create rules.
-- Log search uses `ILIKE`, which slows down as the table grows.
+- Search keywords shorter than 3 characters cannot use the trigram index.
 - The default password is for development only.
