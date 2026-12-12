@@ -8,6 +8,9 @@ if [ ! -f .env ]; then
   echo "Created .env with a random JWT_SECRET"
 fi
 
+chmod 755 db
+chmod 644 db/*.sql
+
 docker compose up -d --build
 
 echo "Waiting for services to become healthy..."
