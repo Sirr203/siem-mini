@@ -4,6 +4,8 @@ A log collection, attack detection, and real-time alerting system that runs enti
 
 Logs flow through an asynchronous pipeline: **ingest-api → Redis queue → rule-engine → Postgres → dashboard (WebSocket)**.
 
+![Realtime demo](docs/demo.gif)
+
 ## Architecture
 
 ```mermaid
